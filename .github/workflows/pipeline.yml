@@ -1,0 +1,33 @@
+name: CI/CD Pipeline
+on:
+  push:
+    branches:
+      - main
+jobs:
+  test:
+    runs-on: self-hosted
+    steps:
+      - name: copiar codigo
+        uses: actions/checkout@v4
+      - name: ejecutando test
+        run: |
+          docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=true -v "$PWD/app/http/web/app:/app" -w /app node:16-alpine sh -c "npm ci --no-audit --no-fund && npm test -- --watchAll=false"
+          docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e MONGO_URL=mongodb://localhost:27017/ -v "$PWD:/code" -w /code python:3.8-slim sh -c "pip install --user -q -r requirements.txt && python -c 'import app.http.api.endpoints; print(\"backend OK\")'"
+  build:
+    runs-on: self-hosted
+    needs: test
+    steps:
+      - name: copiar codigo
+        uses: actions/checkout@v4
+      - name: construyendo imagenes
+        run: docker compose build --no-cache
+  deploy:
+    runs-on: self-hosted
+    needs: build
+    steps:
+      - name: copiar codigo
+        uses: actions/checkout@v4
+      - name: construyendo contenedores
+        run: |
+          docker compose down -v --rmi all || true
+          docker compose up -d --build
